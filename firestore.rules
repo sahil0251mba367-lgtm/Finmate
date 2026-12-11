@@ -1,0 +1,260 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function parentUserExists(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId))
+        || existsAfter(/databases/$(database)/documents/users/$(userId));
+    }
+
+    // --- Validation Blueprints ---
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'allowancePaise', 'allowanceDay', 'fixedCommitmentsPaise',
+          'onboardingCompleted', 'smsPermissionState', 'onboardingVariant',
+          'darkMode', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'allowancePaise', 'allowanceDay', 'fixedCommitmentsPaise',
+          'onboardingCompleted', 'smsPermissionState', 'onboardingVariant',
+          'referralCode', 'darkMode', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == userId
+        && data.allowancePaise is int && data.allowancePaise >= 0 && data.allowancePaise <= 1000000000
+        && data.allowanceDay is int && data.allowanceDay >= 1 && data.allowanceDay <= 31
+        && data.fixedCommitmentsPaise is int && data.fixedCommitmentsPaise >= 0 && data.fixedCommitmentsPaise <= 1000000000
+        && data.onboardingCompleted is bool
+        && data.smsPermissionState in ['unset', 'granted', 'denied']
+        && data.onboardingVariant in ['A', 'B']
+        && (!('referralCode' in data) || (data.referralCode is string && data.referralCode.size() <= 8 && data.referralCode.matches('^[A-Z0-9]{0,8}$')))
+        && data.darkMode is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPrivateAccount(data, userId) {
+      return data.keys().hasAll(['ownerId', 'email', 'displayName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'email', 'displayName', 'createdAt', 'updatedAt'])
+        && data.ownerId is string && data.ownerId == userId
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && data.displayName is string && data.displayName.size() <= 120
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTransaction(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'amountPaise', 'direction', 'mode', 'merchant', 'merchantKey',
+          'category', 'categorySource', 'timestamp', 'needsReview', 'source',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'amountPaise', 'direction', 'mode', 'merchant', 'merchantKey',
+          'category', 'categorySource', 'timestamp', 'upiRef', 'accountLast4',
+          'needsReview', 'source', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == userId
+        && data.amountPaise is int && data.amountPaise >= 0 && data.amountPaise <= 1000000000
+        && data.direction in ['DEBIT', 'CREDIT', 'REFUND']
+        && data.mode in ['UPI', 'DEBIT_CARD', 'ATM', 'OTHER']
+        && data.merchant is string && data.merchant.size() >= 1 && data.merchant.size() <= 120
+        && data.merchantKey is string && data.merchantKey.size() <= 120
+        && data.category in ['Food', 'Travel', 'Shopping', 'Academics', 'Others']
+        && data.categorySource in ['auto', 'user']
+        && data.timestamp is int && data.timestamp > 0
+        && (!('upiRef' in data) || (data.upiRef is string && data.upiRef.size() <= 32))
+        && (!('accountLast4' in data) || (data.accountLast4 is string && data.accountLast4.size() <= 4))
+        && data.needsReview is bool
+        && data.source in ['sms', 'manual']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMerchantOverride(data, userId) {
+      return data.keys().hasAll(['ownerId', 'merchantKey', 'category', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'merchantKey', 'category', 'createdAt', 'updatedAt'])
+        && data.ownerId is string && data.ownerId == userId
+        && data.merchantKey is string && data.merchantKey.size() >= 1 && data.merchantKey.size() <= 120
+        && data.category in ['Food', 'Travel', 'Shopping', 'Academics', 'Others']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSavingsGoal(data, userId) {
+      return data.keys().hasAll(['ownerId', 'name', 'targetPaise', 'targetDateIso', 'savedPaise', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'name', 'targetPaise', 'targetDateIso', 'savedPaise', 'createdAt', 'updatedAt'])
+        && data.ownerId is string && data.ownerId == userId
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && data.targetPaise is int && data.targetPaise > 0 && data.targetPaise <= 1000000000
+        && data.targetDateIso is string && data.targetDateIso.size() == 10 && data.targetDateIso.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.savedPaise is int && data.savedPaise >= 0 && data.savedPaise <= 1000000000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAnalyticsEvent(data, userId) {
+      return data.keys().hasAll(['ownerId', 'event', 'variant', 'timestamp', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'event', 'variant', 'timestamp', 'metaSummary', 'createdAt'])
+        && data.ownerId is string && data.ownerId == userId
+        && data.event in [
+          'app_installed', 'onboarding_completed', 'sms_permission_granted',
+          'sms_permission_denied', 'first_transaction_tracked', 'app_open',
+          'referral_code_entered', 'category_changed', 'parse_needs_review'
+        ]
+        && data.variant in ['A', 'B']
+        && data.timestamp is int && data.timestamp > 0
+        && (!('metaSummary' in data) || (data.metaSummary is string && data.metaSummary.size() <= 160))
+        && data.createdAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'allowancePaise', 'allowanceDay', 'fixedCommitmentsPaise',
+            'onboardingCompleted', 'smsPermissionState', 'onboardingVariant',
+            'referralCode', 'updatedAt'
+          ]) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['darkMode', 'updatedAt'])
+        );
+      allow delete: if false;
+
+      match /private/{docId} {
+        allow get: if isValidId(userId) && isValidId(docId) && docId == 'account' && isOwner(userId);
+        allow list: if false;
+        allow create: if isValidId(userId) && isValidId(docId) && docId == 'account'
+          && isOwner(userId)
+          && isValidPrivateAccount(incoming(), userId)
+          && parentUserExists(userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(docId) && docId == 'account'
+          && isOwner(userId)
+          && isValidPrivateAccount(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'displayName', 'updatedAt']);
+        allow delete: if false;
+      }
+
+      match /transactions/{transactionId} {
+        allow get: if isValidId(userId) && isValidId(transactionId) && isOwner(userId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(transactionId)
+          && isOwner(userId)
+          && isValidTransaction(incoming(), userId)
+          && parentUserExists(userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(transactionId)
+          && isOwner(userId)
+          && isValidTransaction(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly(['category', 'categorySource', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['amountPaise', 'direction', 'needsReview', 'updatedAt'])
+          );
+        allow delete: if isValidId(userId) && isValidId(transactionId) && isOwner(userId);
+      }
+
+      match /overrides/{overrideId} {
+        allow get: if isValidId(userId) && isValidId(overrideId) && isOwner(userId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(overrideId)
+          && isOwner(userId)
+          && isValidMerchantOverride(incoming(), userId)
+          && parentUserExists(userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(overrideId)
+          && isOwner(userId)
+          && isValidMerchantOverride(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['category', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(overrideId) && isOwner(userId);
+      }
+
+      match /goals/{goalId} {
+        allow get: if isValidId(userId) && isValidId(goalId) && isOwner(userId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(goalId)
+          && isOwner(userId)
+          && isValidSavingsGoal(incoming(), userId)
+          && parentUserExists(userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(goalId)
+          && isOwner(userId)
+          && isValidSavingsGoal(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly(['savedPaise', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'targetPaise', 'targetDateIso', 'savedPaise', 'updatedAt'])
+          );
+        allow delete: if isValidId(userId) && isValidId(goalId) && isOwner(userId);
+      }
+
+      match /analytics/{eventId} {
+        allow get: if isValidId(userId) && isValidId(eventId) && isOwner(userId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(eventId)
+          && isOwner(userId)
+          && isValidAnalyticsEvent(incoming(), userId)
+          && parentUserExists(userId)
+          && incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if false;
+      }
+    }
+  }
+}

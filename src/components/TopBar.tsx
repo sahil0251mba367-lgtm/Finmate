@@ -63,7 +63,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             className="inline-flex items-center gap-2 px-4 py-2 min-h-[40px] rounded-lg text-sm font-medium bg-emerald-700 text-white hover:bg-emerald-800 dark:bg-emerald-500 dark:text-slate-950 dark:hover:bg-emerald-400 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Download className="w-4 h-4 shrink-0" aria-hidden="true" />
-            <span>Download Repo</span>
+            <span>Download ZIP</span>
           </button>
         </div>
       </div>

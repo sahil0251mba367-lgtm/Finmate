@@ -1,12 +1,30 @@
-import { useEffect, useMemo, useState } from 'react';
+import { onAuthStateChanged, type User } from 'firebase/auth';
+import { LogOut } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { AddExpenseModal } from './components/AddExpenseModal';
+import { AuthGateView, VerifyEmailView } from './components/AuthGateView';
 import { DashboardView } from './components/DashboardView';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { GitHubRepoView } from './components/GitHubRepoView';
 import { GoalView } from './components/GoalView';
 import { OnboardingModal } from './components/OnboardingModal';
 import { PilotMetricsView } from './components/PilotMetricsView';
 import { SmsLabView } from './components/SmsLabView';
 import { AppTab, TopBar } from './components/TopBar';
+import {
+  addGoalContributionInFirestore,
+  createTransactionInFirestore,
+  DEFAULT_USER_SETTINGS,
+  ensureUserWorkspace,
+  logAnalyticsEventInFirestore,
+  removeGoalInFirestore,
+  resolveTransactionReviewInFirestore,
+  saveCategoryAndOverride,
+  saveGoalInFirestore,
+  setDarkModePreference,
+  subscribeUserWorkspace,
+  updateProfileOnboarding,
+} from './data/firestoreStore';
 import { calculateSafeToSpend } from './engine/safeToSpend';
 import {
   isDuplicateTransaction,
@@ -15,7 +33,6 @@ import {
 } from './engine/smsParser';
 import {
   AnalyticsEvent,
-  AnalyticsEventName,
   PaymentMode,
   SavingsGoal,
   SpendCategory,
@@ -23,139 +40,14 @@ import {
   TransactionRecord,
   UserSettings,
 } from './engine/types';
+import {
+  auth,
+  completeRedirectSignIn,
+  formatFirebaseAuthError,
+  signOutUser,
+} from './firebase';
 import { ALL_ANDROID_REPO_FILES } from './repo';
 import { triggerZipDownload } from './utils/zipBuilder';
-
-const STORAGE_KEY = 'finmate_mvp_state_v1';
-
-interface PersistedState {
-  settings: UserSettings;
-  transactions: TransactionRecord[];
-  merchantOverrides: Record<string, SpendCategory>;
-  goal: SavingsGoal | null;
-  events: AnalyticsEvent[];
-  darkMode: boolean;
-}
-
-function buildSeedState(): PersistedState {
-  const now = Date.now();
-  const hour = 60 * 60 * 1000;
-  const day = 24 * hour;
-
-  const seedSms: { sender: string; body: string; offsetMs: number }[] = [
-    {
-      sender: 'AD-HDFCBK',
-      body: 'Amt Sent Rs.180.00 From HDFC Bank A/C *4821 To Swiggy On 18-11 Ref 432319847120.',
-      offsetMs: -2 * hour,
-    },
-    {
-      sender: 'AX-SBIINB',
-      body: 'Dear UPI user A/C X9012 debited by 45.00 on date 18Nov26 trf to CHAI POINT Refno 632189451023.',
-      offsetMs: -4 * hour,
-    },
-    {
-      sender: 'VM-ICICIB',
-      body: 'ICICI Bank Acct XX7712 debited for Rs 149.00 on 18-Nov-26; UBER INDIA SYSTEMS credited. UPI:632310293847.',
-      offsetMs: -1 * day,
-    },
-    {
-      sender: 'BX-BOBTXN',
-      body: 'Rs.499.00 debited from A/c ...6209 on 17-11-26 at Udemy India. Info: UPI/632399887766.',
-      offsetMs: -2 * day,
-    },
-    {
-      sender: 'AD-PNBSMS',
-      body: 'Your A/c XX5501 is debited with INR 899.00 on 15-11-2026 via UPI to Myntra Designs Ref 632311223344.',
-      offsetMs: -3 * day,
-    },
-    {
-      sender: 'VM-ICICIB',
-      body: 'Refund of Rs 120.00 credited to ICICI Acct XX7712 from Swiggy on 16-Nov-26 Ref 632388990011.',
-      offsetMs: -2 * day + 2 * hour,
-    },
-    {
-      sender: 'AD-HDFCBK',
-      body: 'Alert: Transaction on HDFC A/C *4821 at Ola Cabs Ref 632358585858. Check statement.',
-      offsetMs: -3 * hour,
-    },
-  ];
-
-  const transactions: TransactionRecord[] = [];
-  seedSms.forEach((item, idx) => {
-    const parsed = parseBankSms({
-      sender: item.sender,
-      body: item.body,
-      receivedAtMs: now + item.offsetMs,
-    });
-    if (parsed.status === 'parsed') {
-      transactions.push({ ...parsed.transaction, id: `seed-${idx + 1}` });
-    }
-  });
-
-  return {
-    settings: {
-      allowancePaise: 1200000, // ₹12,000
-      allowanceDay: 1,
-      fixedCommitmentsPaise: 300000, // ₹3,000 hostel/recharge
-      onboardingCompleted: true,
-      smsPermissionState: 'granted',
-      onboardingVariant: 'A',
-      referralCode: 'DU2026',
-    },
-    transactions,
-    merchantOverrides: {},
-    goal: {
-      id: 'goal-1',
-      name: 'College Fest & Headphones',
-      targetPaise: 500000,
-      targetDateIso: '2027-02-15',
-      savedPaise: 200000,
-    },
-    events: [
-      {
-        id: 'ev-1',
-        event: 'app_installed',
-        variant: 'A',
-        timestamp: now - 5 * day,
-      },
-      {
-        id: 'ev-2',
-        event: 'onboarding_completed',
-        variant: 'A',
-        timestamp: now - 5 * day + 120_000,
-      },
-      {
-        id: 'ev-3',
-        event: 'sms_permission_granted',
-        variant: 'A',
-        timestamp: now - 5 * day + 150_000,
-      },
-      {
-        id: 'ev-4',
-        event: 'first_transaction_tracked',
-        variant: 'A',
-        timestamp: now - 5 * day + 160_000,
-      },
-      {
-        id: 'ev-5',
-        event: 'app_open',
-        variant: 'A',
-        timestamp: now - 2 * day,
-      },
-    ],
-    darkMode: false,
-  };
-}
-
-function loadInitialState(): PersistedState {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return buildSeedState();
-    return JSON.parse(raw) as PersistedState;
-  } catch {
-    return buildSeedState();
-  }
-}
 
 const SIMULATED_INCOMING_ALERTS = [
   {
@@ -176,68 +68,84 @@ const SIMULATED_INCOMING_ALERTS = [
   },
 ];
 
-export default function App() {
-  const [state, setState] = useState<PersistedState>(loadInitialState);
+function AuthenticatedFinMateApp({ user }: { user: User }) {
+  const [settings, setSettings] = useState<UserSettings>(DEFAULT_USER_SETTINGS);
+  const [darkMode, setDarkMode] = useState(false);
+  const [transactions, setTransactions] = useState<TransactionRecord[]>([]);
+  const [merchantOverrides, setMerchantOverrides] = useState<Record<string, SpendCategory>>({});
+  const [goal, setGoal] = useState<SavingsGoal | null>(null);
+  const [events, setEvents] = useState<AnalyticsEvent[]>([]);
+  const [workspaceLoading, setWorkspaceLoading] = useState(true);
+  const [fatalError, setFatalError] = useState<Error | null>(null);
+
   const [activeTab, setActiveTab] = useState<AppTab>('dashboard');
   const [showOnboarding, setShowOnboarding] = useState(false);
   const [showAddExpense, setShowAddExpense] = useState(false);
   const [simIndex, setSimIndex] = useState(0);
+  const appOpenLoggedForUid = useRef<string | null>(null);
 
-  // Sync dark class cleanly on <html>
+  if (fatalError) {
+    throw fatalError;
+  }
+
   useEffect(() => {
     const root = document.documentElement;
-    if (state.darkMode) {
+    if (darkMode) {
       root.classList.add('dark');
     } else {
       root.classList.remove('dark');
     }
-  }, [state.darkMode]);
+  }, [darkMode]);
 
-  // Persist locally (strictly on-device)
   useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    } catch {
-      // Ignore quota errors
-    }
-  }, [state]);
+    let active = true;
+    let unsubscribe: (() => void) | undefined;
+    setWorkspaceLoading(true);
 
-  // Log app_open once per session load
-  useEffect(() => {
-    setState((prev) => ({
-      ...prev,
-      events: [
-        ...prev.events,
-        {
-          id: `ev-${Date.now()}`,
-          event: 'app_open',
-          variant: prev.settings.onboardingVariant,
-          timestamp: Date.now(),
-        },
-      ],
-    }));
-  }, []);
+    ensureUserWorkspace(user)
+      .then(() => {
+        if (!active) return;
+        unsubscribe = subscribeUserWorkspace(user.uid, {
+          onProfile: (nextSettings, nextDark) => {
+            setSettings(nextSettings);
+            setDarkMode(nextDark);
+            setWorkspaceLoading(false);
+          },
+          onTransactions: (txs) => setTransactions(txs),
+          onOverrides: (ovs) => setMerchantOverrides(ovs),
+          onGoal: (g) => setGoal(g),
+          onAnalytics: (evs) => setEvents(evs),
+        });
 
-  const appendEvent = (
-    events: AnalyticsEvent[],
-    event: AnalyticsEventName,
-    variant: 'A' | 'B',
-    meta?: Record<string, string | number | boolean>
-  ): AnalyticsEvent[] => [
-    ...events,
-    {
-      id: `ev-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      event,
-      variant,
-      timestamp: Date.now(),
-      meta,
-    },
-  ];
+        if (appOpenLoggedForUid.current !== user.uid) {
+          appOpenLoggedForUid.current = user.uid;
+          void logAnalyticsEventInFirestore(user.uid, 'app_open', 'A').catch((err) => {
+            if (active) setFatalError(err instanceof Error ? err : new Error(String(err)));
+          });
+        }
+      })
+      .catch((err) => {
+        if (active) {
+          setFatalError(err instanceof Error ? err : new Error(String(err)));
+        }
+      });
+
+    return () => {
+      active = false;
+      if (unsubscribe) unsubscribe();
+    };
+  }, [user]);
 
   const snapshot = useMemo(
-    () => calculateSafeToSpend(state.settings, state.transactions, state.goal),
-    [state.settings, state.transactions, state.goal]
+    () => calculateSafeToSpend(settings, transactions, goal),
+    [settings, transactions, goal]
   );
+
+  const runAsync = (fn: () => Promise<unknown>) => {
+    fn().catch((err) => {
+      setFatalError(err instanceof Error ? err : new Error(String(err)));
+    });
+  };
 
   const handleOnboardingComplete = (updated: {
     allowancePaise: number;
@@ -247,34 +155,21 @@ export default function App() {
     smsGranted: boolean;
     variant: 'A' | 'B';
   }) => {
-    setState((prev) => {
-      let nextEvents = appendEvent(prev.events, 'onboarding_completed', updated.variant);
-      nextEvents = appendEvent(
-        nextEvents,
+    setShowOnboarding(false);
+    runAsync(async () => {
+      await updateProfileOnboarding(user.uid, updated);
+      await logAnalyticsEventInFirestore(user.uid, 'onboarding_completed', updated.variant);
+      await logAnalyticsEventInFirestore(
+        user.uid,
         updated.smsGranted ? 'sms_permission_granted' : 'sms_permission_denied',
         updated.variant
       );
       if (updated.referralCode) {
-        nextEvents = appendEvent(nextEvents, 'referral_code_entered', updated.variant, {
+        await logAnalyticsEventInFirestore(user.uid, 'referral_code_entered', updated.variant, {
           hasCode: true,
         });
       }
-      return {
-        ...prev,
-        settings: {
-          ...prev.settings,
-          allowancePaise: updated.allowancePaise,
-          allowanceDay: updated.allowanceDay,
-          fixedCommitmentsPaise: updated.fixedCommitmentsPaise,
-          referralCode: updated.referralCode,
-          onboardingVariant: updated.variant,
-          onboardingCompleted: true,
-          smsPermissionState: updated.smsGranted ? 'granted' : 'denied',
-        },
-        events: nextEvents,
-      };
     });
-    setShowOnboarding(false);
   };
 
   const handleAddManualExpense = (entry: {
@@ -284,59 +179,54 @@ export default function App() {
     direction: TransactionDirection;
     mode: PaymentMode;
   }) => {
-    const merchantKey = normalizeMerchantKey(entry.merchant);
-    const newTx: TransactionRecord = {
-      id: `manual-${Date.now()}`,
-      amountPaise: entry.amountPaise,
-      direction: entry.direction,
-      mode: entry.mode,
-      merchant: entry.merchant,
-      merchantKey,
-      category: entry.category,
-      categorySource: 'user',
-      timestamp: Date.now(),
-      needsReview: false,
-      source: 'manual',
-    };
-
-    setState((prev) => {
-      const hadZero = prev.transactions.length === 0;
-      const nextEvents = hadZero
-        ? appendEvent(prev.events, 'first_transaction_tracked', prev.settings.onboardingVariant)
-        : prev.events;
-      return {
-        ...prev,
-        transactions: [newTx, ...prev.transactions],
-        events: nextEvents,
-      };
-    });
     setShowAddExpense(false);
+    const hadZero = transactions.length === 0;
+    const merchantKey = normalizeMerchantKey(entry.merchant);
+    runAsync(async () => {
+      await createTransactionInFirestore(user.uid, {
+        amountPaise: entry.amountPaise,
+        direction: entry.direction,
+        mode: entry.mode,
+        merchant: entry.merchant,
+        merchantKey,
+        category: entry.category,
+        categorySource: 'user',
+        timestamp: Date.now(),
+        needsReview: false,
+        source: 'manual',
+      });
+      if (hadZero) {
+        await logAnalyticsEventInFirestore(
+          user.uid,
+          'first_transaction_tracked',
+          settings.onboardingVariant
+        );
+      }
+    });
   };
 
   const handleChangeCategory = (txId: string, newCategory: SpendCategory) => {
-    setState((prev) => {
-      const target = prev.transactions.find((t) => t.id === txId);
-      if (!target) return prev;
-      const mKey = target.merchantKey;
+    const target = transactions.find((t) => t.id === txId);
+    if (!target) return;
+    const mKey = target.merchantKey;
+    const matchingIds = transactions
+      .filter((t) => t.id === txId || (mKey && t.merchantKey === mKey))
+      .map((t) => t.id);
 
-      const updatedTransactions = prev.transactions.map((t) =>
-        t.id === txId || (mKey && t.merchantKey === mKey)
-          ? { ...t, category: newCategory, categorySource: 'user' as const }
-          : t
+    runAsync(async () => {
+      await saveCategoryAndOverride(
+        user.uid,
+        matchingIds,
+        mKey,
+        newCategory,
+        merchantOverrides
       );
-
-      const nextOverrides = mKey
-        ? { ...prev.merchantOverrides, [mKey]: newCategory }
-        : prev.merchantOverrides;
-
-      return {
-        ...prev,
-        transactions: updatedTransactions,
-        merchantOverrides: nextOverrides,
-        events: appendEvent(prev.events, 'category_changed', prev.settings.onboardingVariant, {
-          category: newCategory,
-        }),
-      };
+      await logAnalyticsEventInFirestore(
+        user.uid,
+        'category_changed',
+        settings.onboardingVariant,
+        { category: newCategory }
+      );
     });
   };
 
@@ -345,12 +235,9 @@ export default function App() {
     amountPaise: number,
     direction: TransactionDirection
   ) => {
-    setState((prev) => ({
-      ...prev,
-      transactions: prev.transactions.map((t) =>
-        t.id === txId ? { ...t, amountPaise, direction, needsReview: false } : t
-      ),
-    }));
+    runAsync(() =>
+      resolveTransactionReviewInFirestore(user.uid, txId, amountPaise, direction)
+    );
   };
 
   const handleInjectSms = (
@@ -359,57 +246,58 @@ export default function App() {
   ): { added: boolean; message: string } => {
     const parsed = parseBankSms(
       { sender, body, receivedAtMs: Date.now() },
-      state.merchantOverrides
+      merchantOverrides
     );
     if (parsed.status === 'ignored') {
       return { added: false, message: `Ignored: ${parsed.reason}` };
     }
-    if (isDuplicateTransaction(parsed.transaction, state.transactions)) {
+    if (isDuplicateTransaction(parsed.transaction, transactions)) {
       return { added: false, message: 'Duplicate alert detected and skipped.' };
     }
 
-    const newTx: TransactionRecord = {
-      ...parsed.transaction,
-      id: `sms-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-    };
-
-    setState((prev) => {
-      let nextEvents = prev.events;
-      if (prev.transactions.length === 0) {
-        nextEvents = appendEvent(
-          nextEvents,
+    const hadZero = transactions.length === 0;
+    const txPayload = parsed.transaction;
+    runAsync(async () => {
+      await createTransactionInFirestore(user.uid, txPayload);
+      if (hadZero) {
+        await logAnalyticsEventInFirestore(
+          user.uid,
           'first_transaction_tracked',
-          prev.settings.onboardingVariant
+          settings.onboardingVariant
         );
       }
-      if (newTx.needsReview) {
-        nextEvents = appendEvent(
-          nextEvents,
+      if (txPayload.needsReview) {
+        await logAnalyticsEventInFirestore(
+          user.uid,
           'parse_needs_review',
-          prev.settings.onboardingVariant
+          settings.onboardingVariant
         );
       }
-      return {
-        ...prev,
-        transactions: [newTx, ...prev.transactions],
-        events: nextEvents,
-      };
     });
 
     return {
       added: true,
-      message: newTx.needsReview
+      message: txPayload.needsReview
         ? 'Added to "Check these" review queue.'
-        : `Tracked ${newTx.merchant} (${newTx.category}).`,
+        : `Tracked ${txPayload.merchant} (${txPayload.category}).`,
     };
   };
 
   const handleSimulateIncomingSms = () => {
     const item = SIMULATED_INCOMING_ALERTS[simIndex % SIMULATED_INCOMING_ALERTS.length];
-    const uniqueRef = String(632390000000 + Date.now() % 999999);
+    const uniqueRef = String(632390000000 + (Date.now() % 999999));
     const bodyWithFreshRef = item.body.replace(/Ref\s+\d+/, `Ref ${uniqueRef}`);
     handleInjectSms(item.sender, bodyWithFreshRef);
     setSimIndex((i) => i + 1);
+  };
+
+  const downloadProjectZip = () => {
+    const a = document.createElement('a');
+    a.href = '/finmate-firebase-app.zip';
+    a.download = 'finmate-firebase-app.zip';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
   };
 
   return (
@@ -417,75 +305,115 @@ export default function App() {
       <TopBar
         activeTab={activeTab}
         onSelectTab={setActiveTab}
-        onDownloadZip={() => triggerZipDownload(ALL_ANDROID_REPO_FILES)}
+        onDownloadZip={downloadProjectZip}
       />
 
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 py-8">
-        {activeTab === 'dashboard' && (
-          <DashboardView
-            settings={state.settings}
-            snapshot={snapshot}
-            transactions={state.transactions}
-            goal={state.goal}
-            merchantOverrides={state.merchantOverrides}
-            isDark={state.darkMode}
-            onToggleTheme={() =>
-              setState((prev) => ({ ...prev, darkMode: !prev.darkMode }))
-            }
-            onOpenAddExpense={() => setShowAddExpense(true)}
-            onOpenOnboarding={() => setShowOnboarding(true)}
-            onOpenGoalTab={() => setActiveTab('goal')}
-            onOpenSmsLab={() => setActiveTab('sms-lab')}
-            onChangeCategory={handleChangeCategory}
-            onResolveReview={handleResolveReview}
-            onGrantSmsLater={() => setShowOnboarding(true)}
-            onSimulateIncomingSms={handleSimulateIncomingSms}
-          />
-        )}
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-6">
+        {/* Authenticated Account Bar */}
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-200 dark:border-slate-800">
+          <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400">
+            <span className="font-medium text-slate-900 dark:text-slate-100">
+              {user.displayName || 'FinMate User'}
+            </span>
+            {user.email && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span>{user.email}</span>
+              </>
+            )}
+          </div>
 
-        {activeTab === 'sms-lab' && (
-          <SmsLabView
-            existingTransactions={state.transactions}
-            merchantOverrides={state.merchantOverrides}
-            onInjectParsedSms={handleInjectSms}
-          />
-        )}
+          <button
+            type="button"
+            onClick={() => {
+              void signOutUser();
+            }}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap cursor-pointer"
+          >
+            <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Sign out</span>
+          </button>
+        </div>
 
-        {activeTab === 'goal' && (
-          <GoalView
-            goal={state.goal}
-            onSaveGoal={(goal) => setState((prev) => ({ ...prev, goal }))}
-            onContribute={(delta) =>
-              setState((prev) =>
-                prev.goal
-                  ? {
-                      ...prev,
-                      goal: {
-                        ...prev.goal,
-                        savedPaise: prev.goal.savedPaise + delta,
-                      },
-                    }
-                  : prev
-              )
-            }
-            onClearGoal={() => setState((prev) => ({ ...prev, goal: null }))}
-          />
-        )}
+        {workspaceLoading ? (
+          <div className="space-y-6 py-4" aria-label="Loading workspace">
+            <div className="h-44 rounded-2xl bg-slate-200/70 dark:bg-slate-800/70 animate-pulse" />
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+              <div className="lg:col-span-5 h-64 rounded-2xl bg-slate-200/70 dark:bg-slate-800/70 animate-pulse" />
+              <div className="lg:col-span-7 h-64 rounded-2xl bg-slate-200/70 dark:bg-slate-800/70 animate-pulse" />
+            </div>
+          </div>
+        ) : (
+          <>
+            {activeTab === 'dashboard' && (
+              <DashboardView
+                settings={settings}
+                snapshot={snapshot}
+                transactions={transactions}
+                goal={goal}
+                merchantOverrides={merchantOverrides}
+                isDark={darkMode}
+                onToggleTheme={() =>
+                  runAsync(() => setDarkModePreference(user.uid, !darkMode))
+                }
+                onOpenAddExpense={() => setShowAddExpense(true)}
+                onOpenOnboarding={() => setShowOnboarding(true)}
+                onOpenGoalTab={() => setActiveTab('goal')}
+                onOpenSmsLab={() => setActiveTab('sms-lab')}
+                onChangeCategory={handleChangeCategory}
+                onResolveReview={handleResolveReview}
+                onGrantSmsLater={() => setShowOnboarding(true)}
+                onSimulateIncomingSms={handleSimulateIncomingSms}
+              />
+            )}
 
-        {activeTab === 'metrics' && (
-          <PilotMetricsView events={state.events} settings={state.settings} />
-        )}
+            {activeTab === 'sms-lab' && (
+              <SmsLabView
+                existingTransactions={transactions}
+                merchantOverrides={merchantOverrides}
+                onInjectParsedSms={handleInjectSms}
+              />
+            )}
 
-        {activeTab === 'github' && (
-          <GitHubRepoView
-            onDownloadZip={() => triggerZipDownload(ALL_ANDROID_REPO_FILES)}
-          />
+            {activeTab === 'goal' && (
+              <GoalView
+                goal={goal}
+                onSaveGoal={(nextGoal) =>
+                  runAsync(() => saveGoalInFirestore(user.uid, nextGoal, Boolean(goal)))
+                }
+                onContribute={(delta) => {
+                  if (!goal) return;
+                  runAsync(() =>
+                    addGoalContributionInFirestore(
+                      user.uid,
+                      goal.id,
+                      goal.savedPaise + delta
+                    )
+                  );
+                }}
+                onClearGoal={() => {
+                  if (!goal) return;
+                  runAsync(() => removeGoalInFirestore(user.uid, goal.id));
+                }}
+              />
+            )}
+
+            {activeTab === 'metrics' && (
+              <PilotMetricsView events={events} settings={settings} />
+            )}
+
+            {activeTab === 'github' && (
+              <GitHubRepoView
+                onDownloadZip={() => triggerZipDownload(ALL_ANDROID_REPO_FILES)}
+              />
+            )}
+          </>
         )}
       </main>
 
       {showOnboarding && (
         <OnboardingModal
-          initialSettings={state.settings}
+          initialSettings={settings}
           onComplete={handleOnboardingComplete}
           onClose={() => setShowOnboarding(false)}
         />
@@ -498,5 +426,48 @@ export default function App() {
         />
       )}
     </div>
+  );
+}
+
+export default function App() {
+  const [authReady, setAuthReady] = useState(false);
+  const [user, setUser] = useState<User | null>(null);
+  const [authRedirectError, setAuthRedirectError] = useState<string | null>(null);
+  const [verifyTick, setVerifyTick] = useState(0);
+
+  useEffect(() => {
+    completeRedirectSignIn().catch((err) => {
+      setAuthRedirectError(formatFirebaseAuthError(err));
+    });
+
+    const unsubscribe = onAuthStateChanged(auth, (nextUser) => {
+      setUser(nextUser);
+      setAuthReady(true);
+    });
+    return unsubscribe;
+  }, []);
+
+  const isEmailVerified = Boolean(user?.emailVerified || verifyTick < 0);
+
+  return (
+    <ErrorBoundary>
+      {!authReady ? (
+        <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950 text-slate-600 dark:text-slate-400 text-sm">
+          Checking session...
+        </div>
+      ) : !user ? (
+        <AuthGateView initialError={authRedirectError} />
+      ) : !isEmailVerified ? (
+        <VerifyEmailView
+          user={user}
+          onVerified={() => {
+            setUser(auth.currentUser);
+            setVerifyTick((t) => t + 1);
+          }}
+        />
+      ) : (
+        <AuthenticatedFinMateApp user={user} />
+      )}
+    </ErrorBoundary>
   );
 }

@@ -1,0 +1,318 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "User budget settings and onboarding state (non-PII).",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the owner."
+        },
+        "allowancePaise": {
+          "type": "integer",
+          "description": "Monthly allowance in integer paise."
+        },
+        "allowanceDay": {
+          "type": "integer",
+          "description": "Day of month (1-31) when allowance resets."
+        },
+        "fixedCommitmentsPaise": {
+          "type": "integer",
+          "description": "Fixed monthly rent/recharge commitments in integer paise."
+        },
+        "onboardingCompleted": {
+          "type": "boolean"
+        },
+        "smsPermissionState": {
+          "type": "string",
+          "enum": ["unset", "granted", "denied"]
+        },
+        "onboardingVariant": {
+          "type": "string",
+          "enum": ["A", "B"]
+        },
+        "referralCode": {
+          "type": "string",
+          "maxLength": 8,
+          "pattern": "^[A-Z0-9]{0,8}$"
+        },
+        "darkMode": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "allowancePaise",
+        "allowanceDay",
+        "fixedCommitmentsPaise",
+        "onboardingCompleted",
+        "smsPermissionState",
+        "onboardingVariant",
+        "darkMode",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PrivateAccount": {
+      "title": "PrivateAccount",
+      "description": "Isolated PII profile record for the signed-in user.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 254
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "email", "displayName", "createdAt", "updatedAt"]
+    },
+    "Transaction": {
+      "title": "Transaction",
+      "description": "Structured on-device parsed or manual transaction (no raw SMS text stored).",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "amountPaise": {
+          "type": "integer"
+        },
+        "direction": {
+          "type": "string",
+          "enum": ["DEBIT", "CREDIT", "REFUND"]
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["UPI", "DEBIT_CARD", "ATM", "OTHER"]
+        },
+        "merchant": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "merchantKey": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "category": {
+          "type": "string",
+          "enum": ["Food", "Travel", "Shopping", "Academics", "Others"]
+        },
+        "categorySource": {
+          "type": "string",
+          "enum": ["auto", "user"]
+        },
+        "timestamp": {
+          "type": "integer"
+        },
+        "upiRef": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "accountLast4": {
+          "type": "string",
+          "maxLength": 4
+        },
+        "needsReview": {
+          "type": "boolean"
+        },
+        "source": {
+          "type": "string",
+          "enum": ["sms", "manual"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "amountPaise",
+        "direction",
+        "mode",
+        "merchant",
+        "merchantKey",
+        "category",
+        "categorySource",
+        "timestamp",
+        "needsReview",
+        "source",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "MerchantOverride": {
+      "title": "MerchantOverride",
+      "description": "User-remembered merchantKey to category mapping.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "merchantKey": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "category": {
+          "type": "string",
+          "enum": ["Food", "Travel", "Shopping", "Academics", "Others"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "merchantKey", "category", "createdAt", "updatedAt"]
+    },
+    "SavingsGoal": {
+      "title": "SavingsGoal",
+      "description": "User's active savings goal.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "targetPaise": {
+          "type": "integer"
+        },
+        "targetDateIso": {
+          "type": "string",
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "savedPaise": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "name",
+        "targetPaise",
+        "targetDateIso",
+        "savedPaise",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AnalyticsEvent": {
+      "title": "AnalyticsEvent",
+      "description": "Non-PII pilot analytics event.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "event": {
+          "type": "string",
+          "enum": [
+            "app_installed",
+            "onboarding_completed",
+            "sms_permission_granted",
+            "sms_permission_denied",
+            "first_transaction_tracked",
+            "app_open",
+            "referral_code_entered",
+            "category_changed",
+            "parse_needs_review"
+          ]
+        },
+        "variant": {
+          "type": "string",
+          "enum": ["A", "B"]
+        },
+        "timestamp": {
+          "type": "integer"
+        },
+        "metaSummary": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "event", "variant", "timestamp", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Stores user budget settings and onboarding state."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/PrivateAccount" },
+      "description": "Isolated PII document (docId = account)."
+    },
+    "/users/{userId}/transactions/{transactionId}": {
+      "schema": { "$ref": "#/entities/Transaction" },
+      "description": "User's structured transactions (never raw SMS body)."
+    },
+    "/users/{userId}/overrides/{overrideId}": {
+      "schema": { "$ref": "#/entities/MerchantOverride" },
+      "description": "User's remembered merchant category overrides."
+    },
+    "/users/{userId}/goals/{goalId}": {
+      "schema": { "$ref": "#/entities/SavingsGoal" },
+      "description": "User's active savings goal."
+    },
+    "/users/{userId}/analytics/{eventId}": {
+      "schema": { "$ref": "#/entities/AnalyticsEvent" },
+      "description": "Non-PII pilot analytics events."
+    }
+  }
+}

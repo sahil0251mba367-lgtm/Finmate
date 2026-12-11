@@ -68,28 +68,36 @@ git push -u origin main`;
               <span>GitHub-Ready Android Kotlin / Jetpack Compose Repository</span>
             </div>
             <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 dark:text-slate-100">
-              Export Complete FinMate Android MVP to GitHub
+              Export Complete FinMate Source ZIP
             </h1>
             <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
-              Includes all {ALL_ANDROID_REPO_FILES.length} project files across Phases 1–9: pinned
-              Gradle version catalog (`AGP 9.4.0`, `Kotlin 2.4.20`, `Room 2.8.5`, `Hilt 2.60.1`),
-              pure-Kotlin `SmsParser` + 32 unit tests, `SafeToSpendCalculator` + boundary tests,
-              Room/DataStore/WorkManager pipeline, Material 3 Compose UI, and `README.md` with
-              Play Store Distribution notes.
+              Download the complete live FinMate Web + Firebase project (React, TypeScript,
+              Firebase Auth, Cloud Firestore, hardened <code className="font-mono">firestore.rules</code>,
+              and <code className="font-mono">firebase-blueprint.json</code>), or export the{' '}
+              {ALL_ANDROID_REPO_FILES.length}-file Android Kotlin / Jetpack Compose MVP repository.
             </p>
             <div className="pt-2 flex flex-wrap items-center gap-3">
-              <button
-                type="button"
-                onClick={onDownloadZip}
+              <a
+                href="/finmate-firebase-app.zip"
+                download="finmate-firebase-app.zip"
                 className="inline-flex items-center gap-2 px-5 py-2.5 min-h-[44px] rounded-lg bg-emerald-700 text-white text-sm font-medium hover:bg-emerald-800 dark:bg-emerald-500 dark:text-slate-950 cursor-pointer"
               >
                 <Download className="w-4 h-4" aria-hidden="true" />
-                <span>Download FinMate-Android-MVP.zip</span>
+                <span>Download Web + Firebase ZIP</span>
+              </a>
+              <button
+                type="button"
+                onClick={onDownloadZip}
+                className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] rounded-lg border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-200 text-sm font-medium hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                <Download className="w-4 h-4" aria-hidden="true" />
+                <span>Download Android MVP ZIP</span>
               </button>
-              <span className="text-xs text-slate-500 dark:text-slate-400">
-                Verify locally with <code className="font-mono">./gradlew test assembleDebug</code>
-              </span>
             </div>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Run <code className="font-mono">npm install &amp;&amp; npm run dev</code> for the web app, or{' '}
+              <code className="font-mono">./gradlew test assembleDebug</code> for Android.
+            </p>
           </div>
 
           <div className="lg:col-span-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-950 text-slate-100 p-4 space-y-2">
