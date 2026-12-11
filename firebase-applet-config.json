@@ -1,12 +1,12 @@
 {
-  "projectId": "gen-lang-client-0455429580",
-  "appId": "1:131742849700:web:82d031d86a0112f9d1e431",
-  "apiKey": "AIzaSyD-OOFKf1DWDgY570wY5VWAqoAoQEd8-8g",
-  "authDomain": "gen-lang-client-0455429580.firebaseapp.com",
-  "firestoreDatabaseId": "ai-studio-finmate-c126c97c-2caf-4a93-b25a-23dd1cc88ba6",
-  "storageBucket": "gen-lang-client-0455429580.firebasestorage.app",
-  "messagingSenderId": "131742849700",
-  "measurementId": "",
-  "oAuthClientId": "131742849700-9gn2ep1io2h3cu6f8h5me0r82en9q1eq.apps.googleusercontent.com",
+  "projectId": "finmate-advisor",
+  "appId": "1:757467914833:web:ed7227dfe8511ca4fece70",
+  "apiKey": "AIzaSyCSM2X-bHkd3RUDXgh5AHJeiAm3fG9saLA",
+  "authDomain": "finmate-advisor.firebaseapp.com",
+  "firestoreDatabaseId": "(default)",
+  "storageBucket": "finmate-advisor.firebasestorage.app",
+  "messagingSenderId": "757467914833",
+  "measurementId": "G-FTM12GBMJ1",
+  "oAuthClientId": "",
   "recaptchaSiteKey": ""
 }
