@@ -37,10 +37,6 @@ import {
 } from '../advisor/types';
 import { AdvisorChartsSection } from './AdvisorChartsSection';
 
-interface DataAnalyticsAdvisorViewProps {
-  user: User;
-}
-
 type AdvisorTab =
   | 'overview'
   | 'profile'
@@ -74,9 +70,11 @@ function severityTextClass(severity: 'high' | 'medium' | 'low'): string {
   return 'text-slate-600 dark:text-slate-400';
 }
 
-export const DataAnalyticsAdvisorView: React.FC<DataAnalyticsAdvisorViewProps> = ({
-  user,
-}) => {
+interface DataAnalyticsAdvisorViewProps {
+  user: User;
+}
+
+export const DataAnalyticsAdvisorView: React.FC<DataAnalyticsAdvisorViewProps> = ({ user }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isDragging, setIsDragging] = useState(false);
 
@@ -97,14 +95,14 @@ export const DataAnalyticsAdvisorView: React.FC<DataAnalyticsAdvisorViewProps> =
     setStage('asking_gemini');
     setError(null);
     try {
-      const token = await user.getIdToken();
       const compactProfile = buildCompactProfileForGemini(targetProfile);
+      const idToken = await user.getIdToken();
 
       const response = await fetch('/api/analytics-advisor', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
+          Authorization: `Bearer ${idToken}`,
         },
         body: JSON.stringify({
           profile: compactProfile,
@@ -394,7 +392,7 @@ export const DataAnalyticsAdvisorView: React.FC<DataAnalyticsAdvisorViewProps> =
               {stage === 'profiling' &&
                 'Profiling all rows, distributions, outliers, and correlations...'}
               {stage === 'asking_gemini' &&
-                'Asking Gemini Flash to rank tailored ML algorithms & techniques...'}
+                'Asking Gemini to rank tailored ML algorithms & techniques...'}
             </div>
           </div>
           <div className="flex items-center gap-3 text-xs text-emerald-800 dark:text-emerald-300">

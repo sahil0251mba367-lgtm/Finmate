@@ -104,11 +104,18 @@ export async function loadDatasetFile(file: File): Promise<WorkbookHandle> {
   }
 
   const buffer = await file.arrayBuffer();
-  const workbook = XLSX.read(buffer, {
-    type: 'array',
-    cellDates: false,
-    dense: false,
-  });
+  let workbook: XLSX.WorkBook;
+  try {
+    workbook = XLSX.read(buffer, {
+      type: 'array',
+      cellDates: false,
+      dense: false,
+    });
+  } catch {
+    throw new Error(
+      `Could not read "${file.name}". Please ensure it is a valid, unencrypted .xlsx or .xls workbook.`
+    );
+  }
 
   if (!workbook.SheetNames || workbook.SheetNames.length === 0) {
     throw new Error('No worksheets were found in this Excel workbook.');

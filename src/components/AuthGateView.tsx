@@ -14,9 +14,13 @@ import {
 
 interface AuthGateViewProps {
   initialError?: string | null;
+  embedded?: boolean;
 }
 
-export const AuthGateView: React.FC<AuthGateViewProps> = ({ initialError = null }) => {
+export const AuthGateView: React.FC<AuthGateViewProps> = ({
+  initialError = null,
+  embedded = false,
+}) => {
   const [mode, setMode] = useState<'signin' | 'signup'>('signin');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -96,7 +100,13 @@ export const AuthGateView: React.FC<AuthGateViewProps> = ({ initialError = null 
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col justify-center px-4 py-12">
+    <div
+      className={
+        embedded
+          ? 'py-4 text-slate-900 dark:text-slate-100'
+          : 'min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col justify-center px-4 py-12'
+      }
+    >
       <div className="max-w-5xl w-full mx-auto grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch">
         {/* Left editorial intro */}
         <div className="lg:col-span-6 flex flex-col justify-between rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-8 sm:p-10 space-y-8">
@@ -326,7 +336,8 @@ export const AuthGateView: React.FC<AuthGateViewProps> = ({ initialError = null 
 export const VerifyEmailView: React.FC<{
   user: User;
   onVerified: () => void;
-}> = ({ user, onVerified }) => {
+  embedded?: boolean;
+}> = ({ user, onVerified, embedded = false }) => {
   const [checking, setChecking] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -365,7 +376,13 @@ export const VerifyEmailView: React.FC<{
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex items-center justify-center px-4 py-12">
+    <div
+      className={
+        embedded
+          ? 'py-8 flex items-center justify-center text-slate-900 dark:text-slate-100'
+          : 'min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex items-center justify-center px-4 py-12'
+      }
+    >
       <div className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-8 space-y-5">
         <div className="w-10 h-10 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400 flex items-center justify-center">
           <MailCheck className="w-5 h-5" aria-hidden="true" />

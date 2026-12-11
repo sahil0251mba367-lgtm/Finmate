@@ -3,32 +3,75 @@ import express from 'express';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { GoogleGenAI, Type, type Schema } from '@google/genai';
 import { getApp, getApps, initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
+import { GoogleGenAI, Type, type Schema } from '@google/genai';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const PORT = Number(process.env.PORT) || 3000;
-const GEMINI_ADVISOR_MODEL = process.env.GEMINI_ADVISOR_MODEL?.trim() || 'gemini-4-hydrogen';
-
-interface FirebaseAppletConfig {
-  projectId: string;
-}
-
-function loadFirebaseProjectId(): string {
+function loadFirebaseProjectId(): string | undefined {
+  if (process.env.FIREBASE_PROJECT_ID?.trim()) {
+    return process.env.FIREBASE_PROJECT_ID.trim();
+  }
   const configPath = path.resolve(__dirname, 'firebase-applet-config.json');
-  const raw = fs.readFileSync(configPath, 'utf8');
-  const parsed = JSON.parse(raw) as FirebaseAppletConfig;
-  return parsed.projectId;
+  if (fs.existsSync(configPath)) {
+    try {
+      const raw = JSON.parse(fs.readFileSync(configPath, 'utf8')) as { projectId?: string };
+      if (raw.projectId && raw.projectId !== 'remixed-project-id') {
+        return raw.projectId;
+      }
+    } catch {
+      // Ignore malformed config file
+    }
+  }
+  return undefined;
 }
 
 const firebaseProjectId = loadFirebaseProjectId();
 const adminApp = getApps().length
   ? getApp()
-  : initializeApp({ projectId: firebaseProjectId });
+  : initializeApp(firebaseProjectId ? { projectId: firebaseProjectId } : undefined);
 const adminAuth = getAuth(adminApp);
+
+const PORT = Number(process.env.PORT) || 3000;
+const GEMINI_ADVISOR_MODEL = process.env.GEMINI_ADVISOR_MODEL?.trim() || 'gemini-4-hydrogen';
+
+const RATE_LIMIT_WINDOW_MS = 60 * 60 * 1000; // 1 hour
+const RATE_LIMIT_MAX_REQUESTS = 20;
+
+interface RateLimitBucket {
+  count: number;
+  resetAt: number;
+}
+
+const advisorRateLimits = new Map<string, RateLimitBucket>();
+
+function checkAdvisorRateLimit(ip: string): { allowed: boolean; retryAfterSec: number } {
+  const now = Date.now();
+  // Periodic prune of expired buckets to keep memory bounded
+  if (advisorRateLimits.size > 1000) {
+    for (const [key, bucket] of advisorRateLimits.entries()) {
+      if (bucket.resetAt <= now) {
+        advisorRateLimits.delete(key);
+      }
+    }
+  }
+
+  const existing = advisorRateLimits.get(ip);
+  if (!existing || existing.resetAt <= now) {
+    advisorRateLimits.set(ip, { count: 1, resetAt: now + RATE_LIMIT_WINDOW_MS });
+    return { allowed: true, retryAfterSec: 0 };
+  }
+
+  if (existing.count >= RATE_LIMIT_MAX_REQUESTS) {
+    const retryAfterSec = Math.max(1, Math.ceil((existing.resetAt - now) / 1000));
+    return { allowed: false, retryAfterSec };
+  }
+
+  existing.count += 1;
+  return { allowed: true, retryAfterSec: 0 };
+}
 
 const advisorResponseSchema: Schema = {
   type: Type.OBJECT,
@@ -330,8 +373,22 @@ function sanitizeAdvisorPayload(parsed: Record<string, unknown>, validColumns: S
       : {};
 
   const knownColList = Array.from(validColumns);
-  const filterKnownCol = (col: unknown): col is string =>
-    typeof col === 'string' && (knownColList.length === 0 || validColumns.has(col));
+  const lowerToCanonicalCol = new Map(knownColList.map((c) => [c.trim().toLowerCase(), c]));
+  const mapKnownCols = (cols: unknown): string[] => {
+    const out: string[] = [];
+    for (const col of safeArray<unknown>(cols)) {
+      if (typeof col !== 'string') continue;
+      const trimmed = col.trim();
+      if (!trimmed) continue;
+      if (knownColList.length === 0 || validColumns.has(trimmed)) {
+        out.push(trimmed);
+      } else {
+        const canonical = lowerToCanonicalCol.get(trimmed.toLowerCase());
+        if (canonical) out.push(canonical);
+      }
+    }
+    return Array.from(new Set(out));
+  };
 
   const objectives = safeArray<Record<string, unknown>>(parsed.analytical_objectives).map(
     (obj, idx) => ({
@@ -339,8 +396,8 @@ function sanitizeAdvisorPayload(parsed: Record<string, unknown>, validColumns: S
       objective: safeString(obj.objective, 'Exploratory Pattern Discovery'),
       type: safeString(obj.type, 'other'),
       suggested_target_variable: safeString(obj.suggested_target_variable, 'None (unsupervised)'),
-      relevant_input_features: safeArray<string>(obj.relevant_input_features).filter(filterKnownCol),
-      features_to_exclude: safeArray<string>(obj.features_to_exclude).filter(filterKnownCol),
+      relevant_input_features: mapKnownCols(obj.relevant_input_features),
+      features_to_exclude: mapKnownCols(obj.features_to_exclude),
       exclusion_rationale: safeString(obj.exclusion_rationale),
       business_question_answered: safeString(obj.business_question_answered),
       reason_for_selecting_objective: safeString(obj.reason_for_selecting_objective),
@@ -440,25 +497,51 @@ function sanitizeAdvisorPayload(parsed: Record<string, unknown>, validColumns: S
 
 async function startServer() {
   const app = express();
+  app.set('trust proxy', 1);
   app.use(express.json({ limit: '2mb' }));
 
   app.post('/api/analytics-advisor', async (req, res) => {
     try {
       const authHeader = req.headers.authorization;
-      if (!authHeader || !authHeader.startsWith('Bearer ')) {
-        res.status(401).json({ error: 'Authentication required. Please sign in first.' });
+      const bearerToken =
+        typeof authHeader === 'string' && authHeader.startsWith('Bearer ')
+          ? authHeader.slice(7).trim()
+          : '';
+
+      if (!bearerToken) {
+        res.status(401).json({
+          error: 'Authentication required. Please sign in before running Data Analytics Advisor.',
+        });
         return;
       }
 
-      const idToken = authHeader.slice('Bearer '.length).trim();
       try {
-        const decoded = await adminAuth.verifyIdToken(idToken);
-        if (!decoded.uid) {
-          res.status(401).json({ error: 'Invalid authentication token.' });
-          return;
-        }
+        await adminAuth.verifyIdToken(bearerToken);
       } catch {
-        res.status(401).json({ error: 'Session expired or invalid. Please sign in again.' });
+        res.status(401).json({
+          error: 'Invalid or expired sign-in session. Please sign in again and retry.',
+        });
+        return;
+      }
+
+      const forwardedFor = req.headers['x-forwarded-for'];
+      const clientIp =
+        (Array.isArray(forwardedFor)
+          ? forwardedFor[0]
+          : typeof forwardedFor === 'string'
+            ? forwardedFor.split(',')[0]?.trim()
+            : undefined) ||
+        req.ip ||
+        'unknown';
+
+      const rateStatus = checkAdvisorRateLimit(clientIp);
+      if (!rateStatus.allowed) {
+        res.setHeader('Retry-After', String(rateStatus.retryAfterSec));
+        res.status(429).json({
+          error: `Rate limit exceeded (max ${RATE_LIMIT_MAX_REQUESTS} analyses per hour per IP). Please retry in ${Math.ceil(
+            rateStatus.retryAfterSec / 60
+          )} minute(s).`,
+        });
         return;
       }
 

@@ -19,12 +19,17 @@ const MISSING_TOKENS = new Set([
   'null',
   'na',
   'n/a',
+  'n.a.',
+  '#n/a',
+  '#na',
   'nan',
   'none',
   'undefined',
   'nil',
+  'missing',
   '?',
-  '-- ',
+  '-',
+  '--',
 ]);
 
 const BOOLEAN_TOKENS = new Set(['true', 'false', 'yes', 'no', 't', 'f', 'y', 'n']);
@@ -778,6 +783,26 @@ export function profileDataset(parsed: ParsedTableResult): DatasetProfile {
       action: 'Apply TF-IDF n-grams, text length/sentiment features, or dense sentence embeddings.',
       reason: 'Free-text fields cannot be meaningfully one-hot encoded.',
     });
+  }
+
+  const numericRanges = columns
+    .filter((c) => c.numericStats && c.numericStats.max - c.numericStats.min > 0)
+    .map((c) => ({
+      name: c.name,
+      range: c.numericStats!.max - c.numericStats!.min,
+    }));
+  if (numericRanges.length >= 2) {
+    const minRange = Math.min(...numericRanges.map((r) => r.range));
+    const maxRange = Math.max(...numericRanges.map((r) => r.range));
+    if (minRange > 0 && maxRange / minRange >= 50) {
+      preprocessingRequirements.push({
+        category: 'Feature Scaling & Normalization',
+        columns: numericRanges.map((r) => r.name),
+        action:
+          'Standardize (StandardScaler / z-score) or Min-Max normalize numeric features before distance-based, linear, SVM, or neural models.',
+        reason: `Feature ranges differ by ${Math.round(maxRange / minRange)}x, which causes larger-scale columns to dominate gradient updates and Euclidean distances.`,
+      });
+    }
   }
 
   if (rowCount < 50) {
