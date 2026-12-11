@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { AddExpenseModal } from './components/AddExpenseModal';
 import { AuthGateView, VerifyEmailView } from './components/AuthGateView';
 import { DashboardView } from './components/DashboardView';
+import { DataAnalyticsAdvisorView } from './components/DataAnalyticsAdvisorView';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { GitHubRepoView } from './components/GitHubRepoView';
 import { GoalView } from './components/GoalView';
@@ -401,6 +402,8 @@ function AuthenticatedFinMateApp({ user }: { user: User }) {
             {activeTab === 'metrics' && (
               <PilotMetricsView events={events} settings={settings} />
             )}
+
+            {activeTab === 'advisor' && <DataAnalyticsAdvisorView user={user} />}
 
             {activeTab === 'github' && (
               <GitHubRepoView

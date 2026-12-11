@@ -1,7 +1,7 @@
 import React from 'react';
 import { Download } from 'lucide-react';
 
-export type AppTab = 'dashboard' | 'sms-lab' | 'goal' | 'metrics' | 'github';
+export type AppTab = 'dashboard' | 'sms-lab' | 'goal' | 'metrics' | 'advisor' | 'github';
 
 interface TopBarProps {
   activeTab: AppTab;
@@ -14,6 +14,7 @@ const NAV_ITEMS: { id: AppTab; label: string }[] = [
   { id: 'sms-lab', label: 'SMS Lab' },
   { id: 'goal', label: 'Savings Goal' },
   { id: 'metrics', label: 'Pilot Metrics' },
+  { id: 'advisor', label: 'Data Analytics Advisor' },
   { id: 'github', label: 'GitHub Repo' },
 ];
 
@@ -34,8 +35,8 @@ export const TopBar: React.FC<TopBarProps> = ({
           FinMate
         </button>
 
-        {/* Zone 2: 5 clean single-line text navigation links */}
-        <nav className="hidden md:flex items-center gap-6" aria-label="Primary navigation">
+        {/* Zone 2: clean single-line text navigation links */}
+        <nav className="hidden lg:flex items-center gap-5" aria-label="Primary navigation">
           {NAV_ITEMS.map((item) => {
             const active = activeTab === item.id;
             return (
@@ -68,9 +69,9 @@ export const TopBar: React.FC<TopBarProps> = ({
         </div>
       </div>
 
-      {/* Mobile navigation strip (compact single-line horizontal scroll, <=15% viewport height) */}
+      {/* Mobile/Tablet navigation strip */}
       <nav
-        className="md:hidden flex items-center gap-4 px-4 overflow-x-auto border-t border-slate-100 dark:border-slate-900"
+        className="lg:hidden flex items-center gap-4 px-4 overflow-x-auto border-t border-slate-100 dark:border-slate-900"
         aria-label="Mobile navigation"
       >
         {NAV_ITEMS.map((item) => {
