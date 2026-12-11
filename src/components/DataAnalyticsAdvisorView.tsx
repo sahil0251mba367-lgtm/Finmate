@@ -110,11 +110,22 @@ export const DataAnalyticsAdvisorView: React.FC<DataAnalyticsAdvisorViewProps> =
         }),
       });
 
-      const payload = (await response.json().catch(() => ({}))) as Partial<AdvisorApiResponse> & {
-        error?: string;
-      };
+      const rawBody = await response.text();
+      let payload: Partial<AdvisorApiResponse> & { error?: string } = {};
+      try {
+        payload = rawBody
+          ? (JSON.parse(rawBody) as Partial<AdvisorApiResponse> & { error?: string })
+          : {};
+      } catch {
+        payload = {};
+      }
 
       if (!response.ok || !payload.analysis) {
+        if (response.status === 404 && !payload.error) {
+          throw new Error(
+            'The /api/analytics-advisor backend endpoint returned HTTP 404 (not reachable on this host). Make sure you are using the full-stack Development App URL or running "npm run dev" / "npm start" (not static "vite preview").'
+          );
+        }
         throw new Error(
           payload.error || `Analysis request failed (HTTP ${response.status}).`
         );

@@ -500,13 +500,21 @@ async function startServer() {
   app.set('trust proxy', 1);
   app.use(express.json({ limit: '2mb' }));
 
+  app.get('/api/health', (_req, res) => {
+    const apiKey = process.env.GEMINI_API_KEY;
+    res.json({
+      ok: true,
+      model: GEMINI_ADVISOR_MODEL,
+      hasGeminiKey: Boolean(apiKey && apiKey !== 'MY_GEMINI_API_KEY'),
+    });
+  });
+
   app.post('/api/analytics-advisor', async (req, res) => {
     try {
       const authHeader = req.headers.authorization;
-      const bearerToken =
-        typeof authHeader === 'string' && authHeader.startsWith('Bearer ')
-          ? authHeader.slice(7).trim()
-          : '';
+      const bearerMatch =
+        typeof authHeader === 'string' ? authHeader.match(/^Bearer\s+(.+)$/i) : null;
+      const bearerToken = bearerMatch?.[1]?.trim() ?? '';
 
       if (!bearerToken) {
         res.status(401).json({
@@ -704,6 +712,10 @@ CRITICAL RULES:
       }
       res.status(500).json({ error: rawMsg });
     }
+  });
+
+  app.use('/api', (_req, res) => {
+    res.status(404).json({ error: 'API endpoint not found.' });
   });
 
   if (process.env.NODE_ENV !== 'production') {
