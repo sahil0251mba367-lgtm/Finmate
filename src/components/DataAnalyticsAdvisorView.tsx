@@ -303,7 +303,9 @@ export const DataAnalyticsAdvisorView: React.FC<DataAnalyticsAdvisorViewProps> =
             </div>
             <div className="space-y-1">
               <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                {profile ? profile.fileName : 'Drop a CSV or Excel file here'}
+                {profile
+                  ? `${profile.fileName} · ${formatBytes(profile.fileSizeBytes)}`
+                  : 'Drop a CSV or Excel file here'}
               </p>
               <p className="text-xs text-slate-500 dark:text-slate-400">
                 Supports .csv, .tsv, .xlsx, and .xls · Delimiters & headers normalized automatically
@@ -917,6 +919,11 @@ export const DataAnalyticsAdvisorView: React.FC<DataAnalyticsAdvisorViewProps> =
                         <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
                           {obj.business_question_answered}
                         </p>
+                        {obj.reason_for_selecting_objective && (
+                          <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                            Why selected: {obj.reason_for_selecting_objective}
+                          </p>
+                        )}
                       </div>
 
                       <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2 text-xs">
@@ -1034,6 +1041,15 @@ export const DataAnalyticsAdvisorView: React.FC<DataAnalyticsAdvisorViewProps> =
                               <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
                                 {alg.why_it_fits_this_dataset}
                               </p>
+
+                              {alg.rank > 1 && alg.why_ranked_lower && (
+                                <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                                  <span className="font-semibold text-slate-700 dark:text-slate-300">
+                                    Why ranked lower:{' '}
+                                  </span>
+                                  {alg.why_ranked_lower}
+                                </p>
+                              )}
 
                               <div className="space-y-2 pt-3 border-t border-slate-200 dark:border-slate-800 text-xs">
                                 <div>
@@ -1160,11 +1176,20 @@ export const DataAnalyticsAdvisorView: React.FC<DataAnalyticsAdvisorViewProps> =
                             {item.title}
                           </p>
                           <p className="text-xs text-slate-500 dark:text-slate-400">
-                            Stakeholders: {item.target_users}
+                            {item.application_area}
+                            {item.benefiting_departments?.length > 0
+                              ? ` · Departments: ${item.benefiting_departments.join(', ')}`
+                              : ''}
+                            {` · Users: ${item.target_users}`}
                           </p>
                           <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
                             {item.description}
                           </p>
+                          {item.decision_making_improvement && (
+                            <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                              Decision impact: {item.decision_making_improvement}
+                            </p>
+                          )}
                           <p className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
                             Value: {item.expected_business_value}
                           </p>

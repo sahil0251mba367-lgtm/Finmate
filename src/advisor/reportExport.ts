@@ -31,6 +31,9 @@ export function buildAdvisorMarkdownReport(
       lines.push(`### Objective ${i + 1}: ${obj.objective} (${obj.type})`);
       lines.push(`- **Suggested Target:** ${obj.suggested_target_variable}`);
       lines.push(`- **Business Question Answered:** ${obj.business_question_answered}`);
+      if (obj.reason_for_selecting_objective) {
+        lines.push(`- **Why Selected:** ${obj.reason_for_selecting_objective}`);
+      }
       lines.push(`- **Relevant Features:** ${obj.relevant_input_features.join(', ') || 'None specified'}`);
       lines.push(`- **Exclude Features:** ${obj.features_to_exclude.join(', ') || 'None'}`);
       if (obj.exclusion_rationale) {
@@ -48,6 +51,9 @@ export function buildAdvisorMarkdownReport(
       rec.ranked_algorithms.forEach((alg) => {
         lines.push(`#### #${alg.rank}. ${alg.algorithm_name}`);
         lines.push(`- **Why It Fits:** ${alg.why_it_fits_this_dataset}`);
+        if (alg.rank > 1 && alg.why_ranked_lower) {
+          lines.push(`- **Why Ranked Lower Than #1:** ${alg.why_ranked_lower}`);
+        }
         lines.push(`- **Preprocessing:** ${alg.required_preprocessing.join('; ')}`);
         lines.push(`- **Key Hyperparameters:** ${alg.key_hyperparameters.join(', ')}`);
         lines.push(`- **Evaluation Metrics:** ${alg.evaluation_metrics.join(', ')}`);
@@ -75,7 +81,15 @@ export function buildAdvisorMarkdownReport(
 
     lines.push(`## 6. Business Applications`);
     a.business_applications.forEach((b) => {
-      lines.push(`- **${b.title}** (${b.target_users}): ${b.description} — *Value:* ${b.expected_business_value}`);
+      lines.push(`- **${b.title}** (${b.application_area || b.target_users})`);
+      if (b.benefiting_departments?.length) {
+        lines.push(`  - *Departments:* ${b.benefiting_departments.join(', ')}`);
+      }
+      lines.push(`  - *Description:* ${b.description}`);
+      if (b.decision_making_improvement) {
+        lines.push(`  - *Decision Improvement:* ${b.decision_making_improvement}`);
+      }
+      lines.push(`  - *Expected Value:* ${b.expected_business_value}`);
     });
     lines.push('');
 

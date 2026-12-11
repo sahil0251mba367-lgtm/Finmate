@@ -127,12 +127,14 @@ export interface AnalyticalObjective {
   features_to_exclude: string[];
   exclusion_rationale: string;
   business_question_answered: string;
+  reason_for_selecting_objective: string;
 }
 
 export interface RankedAlgorithm {
   rank: number;
   algorithm_name: string;
   why_it_fits_this_dataset: string;
+  why_ranked_lower: string;
   required_preprocessing: string[];
   key_hyperparameters: string[];
   evaluation_metrics: string[];
@@ -168,7 +170,10 @@ export interface PreprocessingStep {
 
 export interface BusinessApplication {
   title: string;
+  application_area: string;
+  benefiting_departments: string[];
   description: string;
+  decision_making_improvement: string;
   target_users: string;
   expected_business_value: string;
 }

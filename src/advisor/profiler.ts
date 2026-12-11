@@ -816,17 +816,50 @@ export function profileDataset(parsed: ParsedTableResult): DatasetProfile {
   };
 }
 
+const SENSITIVE_PII_COL_RE =
+  /(email|e-mail|phone|mobile|ssn|aadhaar|pan_no|passport|password|secret|token|card_no|cvv|account_no|bank_acct|address)/i;
+
 /**
- * Strips heavy chart arrays (histograms) when sending profile JSON to Gemini to keep token count compact.
+ * Strips heavy chart arrays (histograms) and masks PII / ID-like cell values
+ * before sending the computed profile and sample rows to Gemini.
  */
 export function buildCompactProfileForGemini(profile: DatasetProfile) {
+  const piiCols = new Set(
+    profile.columns
+      .filter((c) => SENSITIVE_PII_COL_RE.test(c.name))
+      .map((c) => c.name)
+  );
+  const idCols = new Set(
+    profile.columns
+      .filter((c) => c.inferredType === 'id_like')
+      .map((c) => c.name)
+  );
+
+  const sampleCap = profile.columnCount > 30 ? 25 : 50;
+  const maskedSampleRows = profile.sampleRows.slice(0, sampleCap).map((row) => {
+    const out: Record<string, string | number | boolean | null> = {};
+    for (const [key, val] of Object.entries(row)) {
+      if (val === null) {
+        out[key] = null;
+      } else if (piiCols.has(key)) {
+        out[key] = '[REDACTED_PII]';
+      } else if (idCols.has(key)) {
+        out[key] = '[REDACTED_ID]';
+      } else {
+        out[key] = val;
+      }
+    }
+    return out;
+  });
+
   return {
     fileName: profile.fileName,
     sheetName: profile.sheetName,
+    fileSizeBytes: profile.fileSizeBytes,
     rowCount: profile.rowCount,
     columnCount: profile.columnCount,
     duplicateRowCount: profile.duplicateRowCount,
-    columns: profile.columns.map((c) => ({
+    columns: profile.columns.slice(0, 80).map((c) => ({
       name: c.name,
       inferredType: c.inferredType,
       nonNullCount: c.nonNullCount,
@@ -837,7 +870,13 @@ export function buildCompactProfileForGemini(profile: DatasetProfile) {
       mixedTypeDetected: c.mixedTypeDetected,
       casingInconsistencyCount: c.casingInconsistencyCount,
       whitespaceIssueCount: c.whitespaceIssueCount,
-      topValues: c.topValues,
+      topValues: piiCols.has(c.name)
+        ? c.topValues.map((t, i) => ({
+            value: `[REDACTED_${i + 1}]`,
+            count: t.count,
+            pct: t.pct,
+          }))
+        : c.topValues,
       numericStats: c.numericStats
         ? {
             min: c.numericStats.min,
@@ -869,6 +908,6 @@ export function buildCompactProfileForGemini(profile: DatasetProfile) {
       detail: q.detail,
     })),
     preprocessingRequirements: profile.preprocessingRequirements,
-    sampleRows: profile.sampleRows,
+    sampleRows: maskedSampleRows,
   };
 }

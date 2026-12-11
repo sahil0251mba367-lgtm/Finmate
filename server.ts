@@ -11,6 +11,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT) || 3000;
+const GEMINI_ADVISOR_MODEL = process.env.GEMINI_ADVISOR_MODEL?.trim() || 'gemini-4-hydrogen';
 
 interface FirebaseAppletConfig {
   projectId: string;
@@ -68,6 +69,7 @@ const advisorResponseSchema: Schema = {
           },
           exclusion_rationale: { type: Type.STRING },
           business_question_answered: { type: Type.STRING },
+          reason_for_selecting_objective: { type: Type.STRING },
         },
         required: [
           'id',
@@ -78,6 +80,7 @@ const advisorResponseSchema: Schema = {
           'features_to_exclude',
           'exclusion_rationale',
           'business_question_answered',
+          'reason_for_selecting_objective',
         ],
       },
     },
@@ -104,6 +107,7 @@ const advisorResponseSchema: Schema = {
                 rank: { type: Type.INTEGER },
                 algorithm_name: { type: Type.STRING },
                 why_it_fits_this_dataset: { type: Type.STRING },
+                why_ranked_lower: { type: Type.STRING },
                 required_preprocessing: {
                   type: Type.ARRAY,
                   items: { type: Type.STRING },
@@ -129,6 +133,7 @@ const advisorResponseSchema: Schema = {
                 'rank',
                 'algorithm_name',
                 'why_it_fits_this_dataset',
+                'why_ranked_lower',
                 'required_preprocessing',
                 'key_hyperparameters',
                 'evaluation_metrics',
@@ -187,11 +192,25 @@ const advisorResponseSchema: Schema = {
         type: Type.OBJECT,
         properties: {
           title: { type: Type.STRING },
+          application_area: { type: Type.STRING },
+          benefiting_departments: {
+            type: Type.ARRAY,
+            items: { type: Type.STRING },
+          },
           description: { type: Type.STRING },
+          decision_making_improvement: { type: Type.STRING },
           target_users: { type: Type.STRING },
           expected_business_value: { type: Type.STRING },
         },
-        required: ['title', 'description', 'target_users', 'expected_business_value'],
+        required: [
+          'title',
+          'application_area',
+          'benefiting_departments',
+          'description',
+          'decision_making_improvement',
+          'target_users',
+          'expected_business_value',
+        ],
       },
     },
     expected_outcomes: {
@@ -310,20 +329,21 @@ function sanitizeAdvisorPayload(parsed: Record<string, unknown>, validColumns: S
       ? (parsed.limitations as Record<string, unknown>)
       : {};
 
+  const knownColList = Array.from(validColumns);
+  const filterKnownCol = (col: unknown): col is string =>
+    typeof col === 'string' && (knownColList.length === 0 || validColumns.has(col));
+
   const objectives = safeArray<Record<string, unknown>>(parsed.analytical_objectives).map(
     (obj, idx) => ({
       id: safeString(obj.id, `obj_${idx + 1}`),
       objective: safeString(obj.objective, 'Exploratory Pattern Discovery'),
       type: safeString(obj.type, 'other'),
       suggested_target_variable: safeString(obj.suggested_target_variable, 'None (unsupervised)'),
-      relevant_input_features: safeArray<string>(obj.relevant_input_features).filter(
-        (col) => typeof col === 'string'
-      ),
-      features_to_exclude: safeArray<string>(obj.features_to_exclude).filter(
-        (col) => typeof col === 'string'
-      ),
+      relevant_input_features: safeArray<string>(obj.relevant_input_features).filter(filterKnownCol),
+      features_to_exclude: safeArray<string>(obj.features_to_exclude).filter(filterKnownCol),
       exclusion_rationale: safeString(obj.exclusion_rationale),
       business_question_answered: safeString(obj.business_question_answered),
+      reason_for_selecting_objective: safeString(obj.reason_for_selecting_objective),
     })
   );
 
@@ -338,6 +358,7 @@ function sanitizeAdvisorPayload(parsed: Record<string, unknown>, validColumns: S
       rank: typeof alg.rank === 'number' ? alg.rank : aIdx + 1,
       algorithm_name: safeString(alg.algorithm_name, `Candidate Algorithm ${aIdx + 1}`),
       why_it_fits_this_dataset: safeString(alg.why_it_fits_this_dataset),
+      why_ranked_lower: safeString(alg.why_ranked_lower),
       required_preprocessing: safeArray<string>(alg.required_preprocessing),
       key_hyperparameters: safeArray<string>(alg.key_hyperparameters),
       evaluation_metrics: safeArray<string>(alg.evaluation_metrics),
@@ -362,7 +383,6 @@ function sanitizeAdvisorPayload(parsed: Record<string, unknown>, validColumns: S
     };
   });
 
-  const knownColList = Array.from(validColumns);
   const techniques = safeArray<Record<string, unknown>>(
     parsed.statistical_and_analytical_techniques
   ).map((tech) => ({
@@ -397,7 +417,10 @@ function sanitizeAdvisorPayload(parsed: Record<string, unknown>, validColumns: S
     business_applications: safeArray<Record<string, unknown>>(parsed.business_applications).map(
       (appItem) => ({
         title: safeString(appItem.title),
+        application_area: safeString(appItem.application_area, 'Operations & Strategy'),
+        benefiting_departments: safeArray<string>(appItem.benefiting_departments),
         description: safeString(appItem.description),
+        decision_making_improvement: safeString(appItem.decision_making_improvement),
         target_users: safeString(appItem.target_users),
         expected_business_value: safeString(appItem.expected_business_value),
       })
@@ -502,30 +525,33 @@ async function startServer() {
         },
       });
 
-      const systemInstruction = `You are a Principal Data Scientist & ML Architect advising on an unseen dataset.
-Your job is to inspect the exact computed profile JSON and representative sample rows, then deliver deeply tailored, non-generic analytical objectives, algorithm rankings, statistical tests, preprocessing steps, business impact, and limitations.
+      const systemInstruction = `You are a Principal Data Scientist and Business Analytics Advisor translating technical ML strategy for both data teams and MBA/business managers.
+Inspect the exact computed profile JSON and privacy-masked representative sample rows, then deliver deeply tailored, non-generic analytical objectives, algorithm rankings, statistical tests, preprocessing steps, business impact, and limitations.
 
 CRITICAL RULES:
 1. Ground EVERY statement in the supplied profile: cite exact column names, exact row/column counts, inferred types, missing percentages, skewness, outlier counts, cardinality, class imbalance, and correlation r-values.
-2. NEVER invent, rename, or assume columns that do not appear in profile.columns.
-3. Do NOT limit yourself to a fixed template of algorithms. Recommend ANY suitable algorithms from classical statistics, linear/generalized models, tree ensembles, kernel methods, neural/deep architectures, clustering, anomaly detection, time-series models, association rules, or NLP—tailored specifically to the data size (e.g., tiny <100 rows vs >10,000 rows), feature types, missingness, and target structure.
-4. Explicitly check for ID-like columns, constant columns, high-cardinality columns, and potential target leakage, placing them in features_to_exclude with clear rationale.
-5. For each objective, provide 3 to 5 ranked algorithms (ordered rank 1, 2, 3...) and a clear best_algorithm explaining why rank 1 beats the runners-up on THIS dataset.
-6. If the dataset is tiny (e.g., < 50 rows), wide (columns > rows), all-categorical, all-numeric, unlabeled, or purely text/time-series, adapt realistically—warn about sample size limits and recommend appropriate low-variance, regularized, nonparametric, or unsupervised methods instead of data-hungry models.
-7. Output concise, crisp, actionable JSON matching the provided schema.`;
+2. NEVER invent, rename, or assume columns that do not appear in profile.columns, and NEVER assume a supervised target variable exists if none fits—propose unsupervised, clustering, anomaly detection, or exploratory objectives instead.
+3. Do NOT limit yourself to a fixed template of algorithms. Dynamically select and rank suitable methods across classical statistics, linear/generalized models, tree ensembles (Decision Trees, Random Forests, Gradient Boosting, XGBoost, LightGBM, CatBoost), kernel methods (SVM), KNN, Naive Bayes, neural networks, clustering (K-Means, Hierarchical, DBSCAN), anomaly detection (Isolation Forest), forecasting (ARIMA/ETS/Prophet), association rules, or NLP—matched to data size, types, missingness, and imbalance.
+4. For every objective:
+   - Clearly state business_question_answered and reason_for_selecting_objective.
+   - Explicitly identify ID-like, constant, high-cardinality, or leakage-prone columns in features_to_exclude with clear exclusion_rationale.
+   - Provide 3 to 5 ranked algorithms (rank 1, 2, 3...), a clear best_algorithm with justification_vs_runners_up, AND for every rank >= 2 algorithm explain in why_ranked_lower why it ranks below #1 on THIS dataset (for rank 1, state "Top-ranked choice for this dataset").
+5. Adapt complexity honestly: on tiny datasets (<50 rows), prefer regularized linear models, simple trees, Leave-One-Out CV, or nonparametric statistics over complex ensembles or deep learning. Only recommend preprocessing steps actually justified by the dataset's detected quality issues and chosen algorithms.
+6. Make business_applications, expected_outcomes, and limitations crystal clear to an MBA student and business manager—identifying benefiting departments, decision-making improvements, and concrete revenue, cost, customer, or efficiency impacts.
+7. Output clean JSON matching the provided schema.`;
 
       const userPrompt = [
         businessGoal
           ? `User Business Goal / Focus: "${businessGoal}"`
           : 'User Business Goal / Focus: Not specified — infer the most valuable analytical objectives directly from the data.',
         '',
-        'Computed Dataset Profile & Representative Sample Rows (JSON):',
+        'Computed Dataset Profile & Privacy-Conscious Sample Rows (JSON):',
         JSON.stringify(compactProfile),
       ].join('\n');
 
       const response = await generateWithRetry(() =>
         ai.models.generateContent({
-          model: 'gemini-4-hydrogen',
+          model: GEMINI_ADVISOR_MODEL,
           contents: userPrompt,
           config: {
             systemInstruction,
@@ -554,7 +580,7 @@ CRITICAL RULES:
 
       const sanitized = sanitizeAdvisorPayload(parsed, validColumns);
       res.json({
-        model: 'gemini-4-hydrogen',
+        model: GEMINI_ADVISOR_MODEL,
         generatedAt: new Date().toISOString(),
         analysis: sanitized,
       });
@@ -564,6 +590,12 @@ CRITICAL RULES:
         res.status(status).json({
           error:
             'Gemini API key was rejected or is invalid. Please verify GEMINI_API_KEY in Settings > Secrets.',
+        });
+        return;
+      }
+      if (status === 404) {
+        res.status(404).json({
+          error: `Configured Gemini model (${GEMINI_ADVISOR_MODEL}) is unavailable or unsupported. Check GEMINI_ADVISOR_MODEL configuration.`,
         });
         return;
       }
@@ -580,9 +612,14 @@ CRITICAL RULES:
         });
         return;
       }
-      const message =
-        error instanceof Error ? error.message : 'Unexpected server error during analysis.';
-      res.status(500).json({ error: message });
+      const rawMsg = error instanceof Error ? error.message : 'Unexpected server error during analysis.';
+      if (/fetch failed|ENOTFOUND|ECONNREFUSED|ETIMEDOUT|network/i.test(rawMsg)) {
+        res.status(502).json({
+          error: 'Network error reaching the Gemini API service. Please check connectivity and try again.',
+        });
+        return;
+      }
+      res.status(500).json({ error: rawMsg });
     }
   });
 
