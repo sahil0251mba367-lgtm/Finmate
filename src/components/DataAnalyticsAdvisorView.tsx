@@ -122,8 +122,10 @@ export const DataAnalyticsAdvisorView: React.FC<DataAnalyticsAdvisorViewProps> =
 
       if (!response.ok || !payload.analysis) {
         if (response.status === 404 && !payload.error) {
+          const contentType = response.headers.get('content-type') || 'unknown';
+          const snippet = rawBody.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 140);
           throw new Error(
-            'The /api/analytics-advisor backend endpoint returned HTTP 404 (not reachable on this host). Make sure you are using the full-stack Development App URL or running "npm run dev" / "npm start" (not static "vite preview").'
+            `The /api/analytics-advisor backend endpoint returned HTTP 404 on ${window.location.origin} (content-type: ${contentType}${snippet ? `, response: "${snippet}"` : ''}). This host is serving static files without the Express server (server.ts). Open the Development App URL in AI Studio, or run "npm run dev" / "npm start" locally.`
           );
         }
         throw new Error(
